@@ -11,4 +11,5 @@ public class WinzzApplication {
 		SpringApplication.run(WinzzApplication.class, args);
 	}
 
+
 }

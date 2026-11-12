@@ -4,6 +4,7 @@ import com.badminton.winzz.models.RefreshToken;
 import com.badminton.winzz.models.Users;
 import com.badminton.winzz.repository.CustomerUserDetailsServiceRepository;
 import com.badminton.winzz.repository.RefreshTokenRepository;
+import jakarta.transaction.Transactional;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -25,6 +26,7 @@ public class RefreshTokenService {
         this.customerUserDetailsServiceRepository = customerUserDetailsServiceRepository;
     }
 
+    @Transactional
     public RefreshToken createRefreshToken(String username){
 
        Users user= customerUserDetailsServiceRepository.findByUsername(username).orElseThrow(()->

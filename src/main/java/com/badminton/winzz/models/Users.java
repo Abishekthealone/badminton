@@ -36,7 +36,7 @@ public class Users implements UserDetails {
     public Users() {
     }
 
-    public Users(Long id, String username, String password, String confirmPassword, String role, String mail, String firstName, String lastName, String level, char hand, Long phoneNumber) {
+    public Users(Long id, String username, String password, String role, String mail, String firstName, String lastName, String level, char hand, Long phoneNumber) {
         this.id = id;
         this.username = username;
         this.password = password;

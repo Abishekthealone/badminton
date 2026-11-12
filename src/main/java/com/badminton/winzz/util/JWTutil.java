@@ -33,6 +33,7 @@ public class JWTutil {
                 now.getTime() + accessTokenExpirationMs
         );
 
+
        return Jwts.builder()
                 .subject(username)
                 .issuedAt(new Date())
@@ -51,10 +52,17 @@ public class JWTutil {
     }
 
     public boolean validateToken(String token, UserDetails userDetails, String username) {
+        boolean sameUser = username.equals(userDetails.getUsername());
+        System.out.println("sameUser=" + userDetails.getUsername()
+                + "username "+username
+                + " | tokenUser=" + username
+                + " | detailsUser=" + userDetails.getUsername());
         try {
-
-            return username.equals(userDetails.getUsername()) && !isExpiredToken(token);
-        }catch (JwtException e){
+            boolean expired = isExpiredToken(token);
+            System.out.println("expired=" + expired);
+            return sameUser && !expired;
+        } catch (JwtException e) {
+            System.out.println("JwtException: " + e);   // now the failure is visible
             return false;
         }
     }

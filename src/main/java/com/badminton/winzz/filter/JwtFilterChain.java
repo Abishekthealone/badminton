@@ -57,6 +57,8 @@ public class JwtFilterChain extends OncePerRequestFilter {
 
                 token = authHeader.substring(BEARER_PREFIX.length()).trim();
 
+                System.out.println("token "+token);
+
                 username = jwTutil.extractUsername(token);
 
                 if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
@@ -64,8 +66,15 @@ public class JwtFilterChain extends OncePerRequestFilter {
                     // Load UserDetails for validation
                     UserDetails userDetails = customUserDetailsService.loadUserByUsername(username);
 
+                    boolean valid = jwTutil.validateToken(token, userDetails, username);
+                    logger.warn("validateToken=" + valid
+                            + " | tokenUser=" + username
+                            + " | detailsUser=" + userDetails.getUsername());
+
+
                     // Validate the token
-                    if (jwTutil.validateToken(token, userDetails, username)) {
+                    if (valid) {
+
 
                         // Get the actual Users entity to set as principal
                         // This is important so that @AuthenticationPrincipal Users user works correctly
@@ -80,7 +89,9 @@ public class JwtFilterChain extends OncePerRequestFilter {
 
                         // Set all request related details
                         authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                        logger.info("Authenticated " + username + " for " + request.getMethod() + " " + path);
                         SecurityContextHolder.getContext().setAuthentication(authToken);
+
                     }
                 }
             }
