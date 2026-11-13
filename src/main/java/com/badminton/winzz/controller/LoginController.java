@@ -67,6 +67,4 @@ public class LoginController {
         System.out.println("Principal: " + principal);
         return "HI " + principal.getName() + " login sucessfulluy";
     }
-
-
 }

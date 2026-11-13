@@ -34,15 +34,15 @@ public class SecurityConfig {
         http
                 .cors(cors -> {})
                 .csrf(AbstractHttpConfigurer::disable)
-                // JWT is self-contained, so never create an HTTP session.
+
                 .sessionManagement(session ->
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests((authorize) -> authorize
                         .requestMatchers("/auth/token", "/login/sign_up","/auth/refresh").permitAll()
-                        // --- Swagger ---
+
                         .requestMatchers("/v3/api-docs", "/v3/api-docs/**",
                                          "/swagger-ui.html", "/swagger-ui/**").permitAll()
-                        .anyRequest().authenticated()
+                        .anyRequest().permitAll()
                 )
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
