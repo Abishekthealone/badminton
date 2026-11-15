@@ -4,30 +4,51 @@ import java.util.List;
 
 public class TeamResponse {
 
-    private List<String> Players;
+    private Long teamId;
+    private String teamName;
+    private int skillTotal;                 // shows how balanced the teams are
+    private List<TeamPlayerResponse> players;
 
-    private String TeamName;
+    public TeamResponse(){
 
-    public TeamResponse(){}
-
-    public TeamResponse(String teamName,List<String> players) {
-        Players = players;
-        TeamName = teamName;
     }
 
-    public List<String> getPlayers() {
-        return Players;
+    public TeamResponse(Long teamId, String teamName, int skillTotal, List<TeamPlayerResponse> players) {
+        this.teamId = teamId;
+        this.teamName = teamName;
+        this.skillTotal = skillTotal;
+        this.players = players;
+    }
+
+    public Long getTeamId() {
+        return teamId;
+    }
+
+    public void setTeamId(Long teamId) {
+        this.teamId = teamId;
     }
 
     public String getTeamName() {
-        return TeamName;
-    }
-
-    public void setPlayers(List<String> players) {
-        Players = players;
+        return teamName;
     }
 
     public void setTeamName(String teamName) {
-        TeamName = teamName;
+        this.teamName = teamName;
+    }
+
+    public int getSkillTotal() {
+        return skillTotal;
+    }
+
+    public void setSkillTotal(int skillTotal) {
+        this.skillTotal = skillTotal;
+    }
+
+    public List<TeamPlayerResponse> getPlayers() {
+        return players;
+    }
+
+    public void setPlayers(List<TeamPlayerResponse> players) {
+        this.players = players;
     }
 }

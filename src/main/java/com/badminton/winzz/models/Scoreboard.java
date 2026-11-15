@@ -12,7 +12,7 @@ public class Scoreboard {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     @OneToOne
-    private Match match;
+    private TournamentMatch match;
     private Integer teamAScore;
     private Integer teamBScore;
     private Integer setsTeamA;
@@ -21,7 +21,7 @@ public class Scoreboard {
 
     public Scoreboard(){}
 
-    public Scoreboard(Long id, Match match, Integer teamAScore, Integer teamBScore, Integer setsTeamA, Integer setsTeamB, LocalDateTime updatedAt) {
+    public Scoreboard(Long id, TournamentMatch match, Integer teamAScore, Integer teamBScore, Integer setsTeamA, Integer setsTeamB, LocalDateTime updatedAt) {
         this.id = id;
         this.match = match;
         this.teamAScore = teamAScore;
@@ -39,11 +39,11 @@ public class Scoreboard {
         this.id = id;
     }
 
-    public Match getMatch() {
+    public TournamentMatch getMatch() {
         return match;
     }
 
-    public void setMatch(Match match) {
+    public void setMatch(TournamentMatch match) {
         this.match = match;
     }
 

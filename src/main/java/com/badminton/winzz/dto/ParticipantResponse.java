@@ -25,6 +25,10 @@ public class ParticipantResponse {
         this.addedAt = addedAt;
     }
 
+    public ParticipantResponse() {
+
+    }
+
     public Long getPlayerId() {
         return playerId;
     }

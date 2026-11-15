@@ -10,7 +10,9 @@ public class AddParticipantsRequest {
     @Size(max = 50)
     private List<Long> playerIds;
 
+    public AddParticipantsRequest(){
 
+    }
     public AddParticipantsRequest(List<Long> playerIds) {
         this.playerIds = playerIds;
     }

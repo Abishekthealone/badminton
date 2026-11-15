@@ -13,44 +13,5 @@ import java.util.List;
 @RequestMapping("/player")
 public class PlayerController {
 
-    private final PlayerService playerService;
-
-    public PlayerController(PlayerService playerService){
-        this.playerService=playerService;
-    }
-
-
-    @GetMapping("/{id}")
-    public ResponseEntity<Player> getPlayer(@PathVariable Long id) {
-        return playerService.getPlayer(id)
-                .map(ResponseEntity::ok)
-                .orElseGet(() -> ResponseEntity.notFound().build());
-    }
-
-    @GetMapping("/{id}/players")
-    public ResponseEntity<List<Player>> getPLayers(@PathVariable Long id){
-        List<Player> players=playerService.getAllPlayers(id);
-        return new ResponseEntity<>(players, HttpStatus.OK);
-    }
-
-
-
-
-    @PostMapping("/{id}/players")
-    public List<Player> addPlayers(
-            @PathVariable Long id,
-            @RequestBody List<Player> players) {
-        return playerService.addPlayersToTournament(id, players);
-    }
-
-
-    @GetMapping("generate/{id}")
-    public List<TeamResponse> generateTeams(@PathVariable Long id){
-        return playerService.generateTeams(id);
-    }
-    @GetMapping("getTeams/{id}")
-    public List<TeamResponse> getTeams(@PathVariable Long id){
-        return playerService.getTeams(id);
-    }
-
+   
 }

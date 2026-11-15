@@ -1,54 +1,55 @@
 package com.badminton.winzz.controller;
 
-import com.badminton.winzz.dto.MatchResponse;
-import com.badminton.winzz.dto.ScoreRequest;
-import com.badminton.winzz.models.Match;
-import com.badminton.winzz.models.Scoreboard;
+import com.badminton.winzz.dto.*;
+import com.badminton.winzz.models.Users;
 import com.badminton.winzz.service.MatchService;
+import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
-
 
 import java.util.List;
 
 @RestController
-@RequestMapping("/matches")
+@RequestMapping("/api/matches")
 public class MatchController {
 
-    private final MatchService matchService;
 
-    public MatchController(MatchService matchService){
-        this.matchService=matchService;
+    @Autowired
+    private MatchService matchService;
+
+    @PostMapping("/tournaments/{tournamentId}/matches/generate")
+    public ResponseEntity<MatchListResponse> generate(@PathVariable Long tournamentId,
+                                                      @AuthenticationPrincipal Users user) {
+        MatchListResponse result = matchService.generate(tournamentId, user.getId());
+        return ResponseEntity.status(HttpStatus.CREATED).body(result);
     }
 
-
-    @GetMapping("generate/{id}")
-    public List<MatchResponse> createMatch(@PathVariable Long id) {
-        return matchService.generateMatches(id);
+    @GetMapping("/tournaments/{tournamentId}/matches")
+    public MatchListResponse list(@PathVariable Long tournamentId,
+                                  @AuthenticationPrincipal Users user) {
+        return matchService.list(tournamentId, user.getId());
     }
 
-
-    @GetMapping("/getmatches/{tournamentId}")
-    public List<MatchResponse> allMatches(@PathVariable Long tournamentId) {
-        return matchService.getMatches(tournamentId);
+    @GetMapping("/matches/{matchId}")
+    public MatchResponse getMatch(@PathVariable Long matchId,
+                                  @AuthenticationPrincipal Users user) {
+        return matchService.getMatch(matchId, user.getId());
     }
 
-
-    @PutMapping("/{id}/score")
-    public Match updateScore(@PathVariable Long id, @RequestBody Match match) {
-        match.setId(id);
-        return matchService.updateMatchScore(match);
+    @PutMapping("matches/{matchId}/score")
+    public ScoreUpdateResponse updateScore(@PathVariable Long matchId,
+                                           @Valid @RequestBody UpdateScoreRequest request,
+                                           @AuthenticationPrincipal Users user) {
+        return matchService.updateScore(matchId, request, user.getId());
     }
 
-
-    @GetMapping("/scoreboard/{id}")
-    public List<MatchResponse>  getScoreboard(@PathVariable Long id){
-        return matchService.getScoreboard(id);
-    }
-
-
-    @PutMapping("/update/scoreboard")
-    public MatchResponse updateScore(@RequestBody ScoreRequest request) {
-        return matchService.updateScoreboard(request);
+    @GetMapping("/{matchId}/score-history")
+    public List<ScoreHistoryResponse> scoreHistory(@PathVariable Long matchId,
+                                                   @AuthenticationPrincipal Users user) {
+        return matchService.getScoreHistory(matchId, user.getId());
     }
 
 }
