@@ -1,5 +1,8 @@
 package com.badminton.winzz.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+
 import com.badminton.winzz.dto.UserSearchResult;
 import com.badminton.winzz.exeception.BusinessRuleException;
 import com.badminton.winzz.models.Users;
@@ -14,6 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.ArrayList;
 import java.util.List;
 
+@Tag(name = "2. Users", description = "Sign up and user profile")
 @RestController
 @RequestMapping("api/users")
 public class UserSearchController {
@@ -22,6 +26,7 @@ public class UserSearchController {
     private CustomerUserDetailsServiceRepository customerUserDetailsServiceRepository;
 
 
+    @Operation(summary = "Search players", description = "Searches username, first name and last name (case-insensitive). Minimum 2 characters, maximum 20 results.")
     @GetMapping("/search")
     public List<UserSearchResult> search(@RequestParam String query){
 

@@ -1,5 +1,8 @@
 package com.badminton.winzz.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+
 import com.badminton.winzz.dto.CreateTournamentRequest;
 import com.badminton.winzz.dto.TournamentResponse;
 import com.badminton.winzz.models.Tournament;
@@ -15,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 import java.net.URI;
 import java.util.List;
 
+@Tag(name = "3. Tournaments", description = "Create and view tournaments")
 @RestController
 @RequestMapping("/api/tournaments")
 public class TournamentController {
@@ -27,6 +31,7 @@ public class TournamentController {
     }
 
 
+    @Operation(summary = "Create a tournament", description = "The logged-in user becomes the organizer. Status starts as PLANNED.")
     @PostMapping("/new")
     public ResponseEntity<TournamentResponse> createTournament(
             @Valid @RequestBody CreateTournamentRequest request,
@@ -43,6 +48,7 @@ public class TournamentController {
         return ResponseEntity.created(location).body(tournament);
     }
 
+    @Operation(summary = "Get a tournament", description = "Organizer only.")
     @GetMapping("/{id}")
     public ResponseEntity<TournamentResponse> getTournament(
             @PathVariable Long id,

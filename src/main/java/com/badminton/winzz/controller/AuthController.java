@@ -1,5 +1,9 @@
 package com.badminton.winzz.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+
 import com.badminton.winzz.dto.AuthenticationResponseDto;
 import com.badminton.winzz.dto.LoginInRequest;
 import com.badminton.winzz.dto.RefreshTokenDto;
@@ -18,6 +22,7 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.web.bind.annotation.*;
 
+@Tag(name = "1. Authentication", description = "Log in, refresh the access token, log out")
 @RestController
 @RequestMapping("/auth")
 public class AuthController {
@@ -35,6 +40,8 @@ public class AuthController {
     private RefreshTokenRepository refreshTokenRepository;
 
 
+    @Operation(summary = "Log in and get tokens", description = "Checks username + password. Returns a 15-minute access token (use it in the Authorize button) and a 7-day refresh token.")
+    @SecurityRequirements   // public endpoint: no JWT padlock in Swagger UI
     @PostMapping("/token")
     public ResponseEntity<AuthenticationResponseDto> auth(@RequestBody LoginInRequest request) {
 
@@ -62,6 +69,8 @@ public class AuthController {
 
 
 
+    @Operation(summary = "Get a new access token", description = "Send the refresh token from login to get a fresh access token. The refresh token stays the same.")
+    @SecurityRequirements   // public endpoint: no JWT padlock in Swagger UI
     @PostMapping("/refresh")
     public ResponseEntity<?> refreshAccessToken(@RequestBody RefreshTokenDto request) {
         String requestRefreshToken = request.getRefreshToken();
@@ -81,6 +90,7 @@ public class AuthController {
     }
 
 
+    @Operation(summary = "Log out", description = "Deletes the refresh token so it can never be used again.")
     @PostMapping("/logout")
     public ResponseEntity<?> logoutUser(@RequestBody RefreshTokenDto request) {
         String requestToken = request.getRefreshToken();

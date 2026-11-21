@@ -1,0 +1,965 @@
+openapi: 3.0.3
+info:
+  title: Winzz - Badminton Tournament API
+  version: "1.0"
+  description: |
+    Backend for creating badminton tournaments, building teams, running a round-robin
+    schedule, entering scores and viewing standings.
+
+    **Tournament lifecycle**
+
+    `PLANNED` -> `TEAMS_CONFIRMED` -> `IN_PROGRESS` -> `COMPLETED`
+
+    | Status | What is allowed |
+    |---|---|
+    | PLANNED | Add/remove participants, generate/edit/confirm teams |
+    | TEAMS_CONFIRMED | Generate matches, enter the first score |
+    | IN_PROGRESS | Enter/correct scores |
+    | COMPLETED | Correct scores; scoreboard shows champions |
+
+    **Authentication**
+
+    1. `POST /auth/token` with username + password.
+    2. Send `Authorization: Bearer <accessToken>` on every other request.
+    3. The access token expires after 15 minutes. Call `POST /auth/refresh` with the refresh token (valid 7 days).
+
+    **Errors**
+
+    Business errors return `{"error": "message"}`:
+    `404` not found, `409` conflict, `422` business rule broken.
+    Validation errors (`@Valid`) return Spring's default `400` body.
+
+    > Known gap (documented as found in the code, Nov 2026): `ForbiddenOperationException`
+    > ("only the organizer can...") has no handler in `GlobalExceptionHandler`, so it currently
+    > reaches the client as a 500 (or 401), not 403. Responses below show the intended 403.
+servers:
+  - url: http://localhost:8080
+    description: Local
+security:
+  - bearerAuth: []
+tags:
+  - name: 1. Authentication
+    description: Log in, refresh the access token, log out
+  - name: 2. Users
+    description: Sign up, profile and player search
+  - name: 3. Tournaments
+    description: Create and view tournaments
+  - name: 4. Participants
+    description: Manage the roster (organizer only, PLANNED only)
+  - name: 5. Teams
+    description: Generate, edit and confirm teams (organizer only)
+  - name: 6. Matches
+    description: Round-robin schedule and scoring
+  - name: 7. Results
+    description: Standings and scoreboard
+
+paths:
+  # ---------------------------------------------------------------- AUTH
+  /auth/token:
+    post:
+      tags: [1. Authentication]
+      summary: Log in and get tokens
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginInRequest' }
+            example: { username: abishek, password: secret123 }
+      responses:
+        "200":
+          description: Logged in
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthenticationResponseDto' }
+        "401": { description: Wrong username or password (empty body) }
+
+  /auth/refresh:
+    post:
+      tags: [1. Authentication]
+      summary: Get a new access token
+      description: Returns a new access token. The refresh token in the response is the same one you sent.
+      operationId: refreshToken
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefreshTokenDto' }
+      responses:
+        "200":
+          description: New access token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthenticationResponseDto' }
+        "500": { description: Refresh token unknown or expired (currently a plain RuntimeException) }
+
+  /auth/logout:
+    post:
+      tags: [1. Authentication]
+      summary: Log out
+      description: Deletes the refresh token so it can never be used again.
+      operationId: logout
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefreshTokenDto' }
+      responses:
+        "200":
+          description: Logged out
+          content:
+            text/plain:
+              schema: { type: string, example: Logged out successfully. }
+        "400":
+          description: Missing or invalid refresh token
+          content:
+            text/plain:
+              schema: { type: string, example: Invalid refresh token. }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+
+  # ---------------------------------------------------------------- USERS
+  /login/sign_up:
+    post:
+      tags: [2. Users]
+      summary: Register a new user
+      operationId: signUp
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SignUpDto' }
+      responses:
+        "200":
+          description: User created. Returns the saved user entity.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UsersEntity' }
+        "500": { description: Username already exists (currently a plain RuntimeException) }
+
+  /login/me:
+    get:
+      tags: [2. Users]
+      summary: Get my profile
+      operationId: me
+      responses:
+        "200":
+          description: Profile of the token owner
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserProfile' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+
+  /login/getByUsername/{username}:
+    get:
+      tags: [2. Users]
+      summary: Find a user by username
+      description: Returns an object with null fields when the username does not exist (still 200).
+      operationId: getByUsername
+      parameters:
+        - { name: username, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Player details
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlayerResponseDto' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+
+  /login/welcome:
+    get:
+      tags: [2. Users]
+      summary: Test endpoint
+      description: Returns a greeting. Use it to check that your token works.
+      operationId: welcome
+      responses:
+        "200":
+          description: Greeting
+          content:
+            text/plain:
+              schema: { type: string }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+
+  /api/users/search:
+    get:
+      tags: [2. Users]
+      summary: Search players
+      description: Case-insensitive search on username, first name and last name. Max 20 results.
+      operationId: searchUsers
+      parameters:
+        - name: query
+          in: query
+          required: true
+          schema: { type: string, minLength: 2 }
+          example: ab
+      responses:
+        "200":
+          description: Matching users, ordered by username
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/UserSearchResult' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "422": { $ref: '#/components/responses/BusinessRule' }
+
+  # ---------------------------------------------------------------- TOURNAMENTS
+  /api/tournaments/new:
+    post:
+      tags: [3. Tournaments]
+      summary: Create a tournament
+      description: The logged-in user becomes the organizer. Status starts as PLANNED.
+      operationId: createTournament
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateTournamentRequest' }
+      responses:
+        "201":
+          description: Created. `Location` header points to /api/tournaments/{id}.
+          headers:
+            Location: { schema: { type: string, example: /api/tournaments/7 } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TournamentResponse' }
+        "400": { $ref: '#/components/responses/ValidationError' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+
+  /api/tournaments/{id}:
+    get:
+      tags: [3. Tournaments]
+      summary: Get a tournament
+      description: Organizer only.
+      operationId: getTournament
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        "200":
+          description: Tournament
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TournamentResponse' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+
+  # ---------------------------------------------------------------- PARTICIPANTS
+  /api/tournaments/{tournamentId}/participants:
+    parameters:
+      - $ref: '#/components/parameters/TournamentId'
+    get:
+      tags: [4. Participants]
+      summary: List participants
+      description: Organizer only.
+      operationId: listParticipants
+      responses:
+        "200":
+          description: Roster
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ParticipantListResponse' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [4. Participants]
+      summary: Add players
+      description: |
+        Organizer only, tournament must be PLANNED. Duplicate ids in the request are ignored.
+        Fails if any id does not exist (404), any player is already in (409),
+        or `maxPlayers` would be exceeded (422). Clears the current team preview.
+      operationId: addParticipants
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AddParticipantsRequest' }
+            example: { playerIds: [2, 3, 4, 5] }
+      responses:
+        "201":
+          description: Updated roster
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ParticipantListResponse' }
+        "400": { $ref: '#/components/responses/ValidationError' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "409": { $ref: '#/components/responses/Conflict' }
+        "422": { $ref: '#/components/responses/BusinessRule' }
+
+  /api/tournaments/{tournamentId}/participants/{playerId}:
+    delete:
+      tags: [4. Participants]
+      summary: Remove a player
+      description: Organizer only, tournament must be PLANNED.
+      operationId: removeParticipant
+      parameters:
+        - $ref: '#/components/parameters/TournamentId'
+        - { name: playerId, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        "204": { description: Removed }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "422": { $ref: '#/components/responses/BusinessRule' }
+
+  # ---------------------------------------------------------------- TEAMS
+  /api/tournaments/{tournamentId}/teams:
+    parameters:
+      - $ref: '#/components/parameters/TournamentId'
+    get:
+      tags: [5. Teams]
+      summary: Get current teams
+      description: Organizer only. `status` is TEAM_PREVIEW while the tournament is PLANNED.
+      operationId: getTeams
+      responses:
+        "200":
+          description: Teams
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeamPreviewResponse' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+
+  /api/tournaments/{tournamentId}/teams/generate:
+    parameters:
+      - $ref: '#/components/parameters/TournamentId'
+    post:
+      tags: [5. Teams]
+      summary: Generate a team preview
+      description: |
+        Organizer only, PLANNED only. Replaces any old preview.
+        SINGLES: one player per team (min 2 players).
+        DOUBLES: even number of players, min 4. Strongest is paired with weakest
+        (Beginner=1, Intermediate/other=2, Advanced=3).
+      operationId: generateTeams
+      responses:
+        "200":
+          description: New preview (not final until confirmed)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeamPreviewResponse' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "422": { $ref: '#/components/responses/BusinessRule' }
+
+  /api/tournaments/{tournamentId}/teams/preview:
+    parameters:
+      - $ref: '#/components/parameters/TournamentId'
+    put:
+      tags: [5. Teams]
+      summary: Edit the team preview
+      description: |
+        Replaces the whole preview with the teams you send. Team names must be unique
+        (case-insensitive); each player must be in the roster and listed once; a team may
+        hold fewer players while editing, but not more than the team size (1 or 2).
+      operationId: updateTeamPreview
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateTeamsRequest' }
+            example:
+              teams:
+                - { teamName: Smashers, playerIds: [2, 5] }
+                - { teamName: Net Ninjas, playerIds: [3, 4] }
+      responses:
+        "200":
+          description: Updated preview
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeamPreviewResponse' }
+        "400": { $ref: '#/components/responses/ValidationError' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "422": { $ref: '#/components/responses/BusinessRule' }
+
+  /api/tournaments/{tournamentId}/teams/confirm:
+    parameters:
+      - $ref: '#/components/parameters/TournamentId'
+    post:
+      tags: [5. Teams]
+      summary: Confirm teams
+      description: |
+        Every roster player must be in exactly one team, and every team must have exactly
+        the team size. On success the tournament moves to TEAMS_CONFIRMED.
+      operationId: confirmTeams
+      responses:
+        "200":
+          description: Confirmed (status = TEAMS_CONFIRMED)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeamPreviewResponse' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "422": { $ref: '#/components/responses/BusinessRule' }
+
+  # ---------------------------------------------------------------- MATCHES
+  /api/matches/tournaments/{tournamentId}/matches/generate:
+    parameters:
+      - $ref: '#/components/parameters/TournamentId'
+    post:
+      tags: [6. Matches]
+      summary: Generate round-robin matches
+      description: |
+        Organizer only. Tournament must be TEAMS_CONFIRMED and have at least 2 teams.
+        Every team plays every other team once; with an odd number of teams one team rests
+        each round. Can be done only once (409 after that).
+      operationId: generateMatches
+      responses:
+        "201":
+          description: Schedule created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MatchListResponse' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "409": { $ref: '#/components/responses/Conflict' }
+        "422": { $ref: '#/components/responses/BusinessRule' }
+
+  /api/matches/tournaments/{tournamentId}/matches:
+    parameters:
+      - $ref: '#/components/parameters/TournamentId'
+    get:
+      tags: [6. Matches]
+      summary: List matches
+      description: Organizer or participant. Ordered by round, then match number.
+      operationId: listMatches
+      responses:
+        "200":
+          description: Matches
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MatchListResponse' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+
+  /api/matches/matches/{matchId}:
+    parameters:
+      - $ref: '#/components/parameters/MatchId'
+    get:
+      tags: [6. Matches]
+      summary: Get one match
+      description: Organizer or participant.
+      operationId: getMatch
+      responses:
+        "200":
+          description: Match
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MatchResponse' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+
+  /api/matches/matches/{matchId}/score:
+    parameters:
+      - $ref: '#/components/parameters/MatchId'
+    put:
+      tags: [6. Matches]
+      summary: Enter or correct a score
+      description: |
+        Organizer only. Not allowed while the tournament is PLANNED or CANCELLED.
+
+        **Valid game scores:** winner reaches 21 with a 2-point lead (21-0 ... 21-19),
+        or extra points 22-20 ... 29-27, cap 30 (30-28, 30-29). No draws.
+
+        The server picks the winner, marks the match COMPLETED, writes a score-history row,
+        moves the tournament TEAMS_CONFIRMED -> IN_PROGRESS on the first score and
+        IN_PROGRESS -> COMPLETED when the last match is scored.
+        Sending the same score again does nothing (safe against double clicks).
+      operationId: updateScore
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateScoreRequest' }
+            example: { team1Score: 21, team2Score: 18, reason: First entry }
+      responses:
+        "200":
+          description: Score saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScoreUpdateResponse' }
+        "400": { $ref: '#/components/responses/ValidationError' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "409":
+          description: Someone else changed this match at the same time
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: This match was changed by someone else. Reload and try again. }
+        "422": { $ref: '#/components/responses/BusinessRule' }
+
+  /api/matches/{matchId}/score-history:
+    parameters:
+      - $ref: '#/components/parameters/MatchId'
+    get:
+      tags: [6. Matches]
+      summary: Score change history
+      description: |
+        Organizer only. Newest change first. Note the path is `/api/matches/{matchId}/...`
+        (no second `matches` segment, unlike the other match endpoints).
+      operationId: scoreHistory
+      responses:
+        "200":
+          description: History
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ScoreHistoryResponse' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+
+  # ---------------------------------------------------------------- RESULTS
+  /api/standings/tournaments/{tournamentId}/standings:
+    parameters:
+      - $ref: '#/components/parameters/TournamentId'
+    get:
+      tags: [7. Results]
+      summary: Get standings
+      description: |
+        Organizer or participant. Only COMPLETED matches count.
+        Win = 2 points, loss = 0. Ranking: points, wins, point difference, points scored.
+        Teams equal on all four share a rank (1, 1, 3...).
+        Same response is also served at `/api/standings/tournaments/{tournamentId}/leaderboard`.
+      operationId: getStandings
+      responses:
+        "200":
+          description: Standings
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandingsResponse' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+
+  /api/standings/tournaments/{tournamentId}/leaderboard:
+    parameters:
+      - $ref: '#/components/parameters/TournamentId'
+    get:
+      tags: [7. Results]
+      summary: Get leaderboard (alias of standings)
+      operationId: getLeaderboard
+      responses:
+        "200":
+          description: Standings
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StandingsResponse' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+
+  /api/scoreboard/{tournamentId}/scoreboard:
+    parameters:
+      - $ref: '#/components/parameters/TournamentId'
+    get:
+      tags: [7. Results]
+      summary: Get the full scoreboard
+      description: |
+        Organizer or participant. One call for the scoreboard screen: tournament info,
+        progress, matches grouped by round, standings, and champions (only when COMPLETED).
+      operationId: getScoreboard
+      responses:
+        "200":
+          description: Scoreboard
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScoreboardResponse' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Paste the accessToken from POST /auth/token
+
+  parameters:
+    TournamentId:
+      name: tournamentId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    MatchId:
+      name: matchId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+
+  responses:
+    Unauthorized:
+      description: Missing, invalid or expired access token (empty body)
+    Forbidden:
+      description: You are not allowed to do this (e.g. not the organizer)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          example: { error: Only the tournament organizer can manage the roster }
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          example: { error: Tournament not found }
+    Conflict:
+      description: Conflicts with existing data
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          example: { error: "Already in this tournament: [3]" }
+    BusinessRule:
+      description: A business rule was broken
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          example: { error: Roster can only be changed while the tournament is PLANNED }
+    ValidationError:
+      description: Request body failed validation (Spring default error body)
+
+  schemas:
+    # ---------- enums
+    TournamentFormat:
+      type: string
+      enum: [SINGLES, DOUBLES]
+    TournamentStatus:
+      type: string
+      enum: [PLANNED, TEAMS_CONFIRMED, IN_PROGRESS, COMPLETED, CANCELLED]
+    MatchStatus:
+      type: string
+      enum: [SCHEDULED, IN_PROGRESS, COMPLETED, CANCELLED]
+    ParticipantStatus:
+      type: string
+      enum: [CONFIRMED]
+
+    ErrorResponse:
+      type: object
+      properties:
+        error: { type: string }
+
+    # ---------- auth / users
+    LoginInRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string }
+        password: { type: string, format: password }
+    AuthenticationResponseDto:
+      type: object
+      properties:
+        accessToken: { type: string, description: "JWT, valid 15 minutes" }
+        refreshToken: { type: string, format: uuid, description: Valid 7 days }
+    RefreshTokenDto:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken: { type: string, format: uuid }
+        username: { type: string, description: Not used by the server }
+    SignUpDto:
+      type: object
+      description: No server-side validation yet; confirmPassword is not checked.
+      properties:
+        username: { type: string, example: abishek }
+        password: { type: string, format: password }
+        confirmPassword: { type: string, format: password }
+        role: { type: string, example: PLAYER, description: "Currently trusted from the client (known issue)" }
+        mail: { type: string, format: email }
+        firstName: { type: string }
+        lastName: { type: string }
+        level: { type: string, example: Intermediate, description: "Beginner | Intermediate | Advanced" }
+        hand: { type: string, maxLength: 1, example: R, description: "Single character, e.g. R or L" }
+        phoneNumber: { type: integer, format: int64 }
+    UsersEntity:
+      type: object
+      description: |
+        The JPA entity returned by sign-up. It includes the BCrypt password hash
+        and Spring Security fields (known issue; should be replaced by UserProfile).
+      properties:
+        id: { type: integer, format: int64 }
+        username: { type: string }
+        password: { type: string, description: BCrypt hash }
+        role: { type: string }
+        mail: { type: string }
+        firstName: { type: string }
+        lastName: { type: string }
+        level: { type: string }
+        hand: { type: string, maxLength: 1 }
+        phoneNumber: { type: integer, format: int64 }
+        authorities:
+          type: array
+          items:
+            type: object
+            properties:
+              authority: { type: string, example: ROLE_PLAYER }
+        accountNonExpired: { type: boolean }
+        accountNonLocked: { type: boolean }
+        credentialsNonExpired: { type: boolean }
+        enabled: { type: boolean }
+    UserProfile:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        username: { type: string }
+        lastName: { type: string }
+        mail: { type: string }
+        level: { type: string }
+        role: { type: string }
+        hand: { type: string }
+        phoneNumber: { type: integer, format: int64 }
+    PlayerResponseDto:
+      type: object
+      properties:
+        id: { type: integer, format: int64, nullable: true, description: Not filled by the server }
+        username: { type: string }
+        role: { type: string, nullable: true, description: Not filled by the server }
+        mail: { type: string }
+        firstName: { type: string }
+        lastName: { type: string, description: "Currently filled with the email (known bug)" }
+        level: { type: string }
+        hand: { type: string, maxLength: 1 }
+    UserSearchResult:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        username: { type: string }
+        firstName: { type: string }
+        lastName: { type: string }
+        level: { type: string }
+
+    # ---------- tournaments
+    CreateTournamentRequest:
+      type: object
+      required: [name, venue, format, tournamentDate, startTime]
+      properties:
+        name: { type: string, maxLength: 100, example: Sunday Badminton }
+        venue: { type: string, maxLength: 150, example: XYZ Badminton Court }
+        format: { $ref: '#/components/schemas/TournamentFormat' }
+        tournamentDate: { type: string, format: date, description: Today or later, example: "2026-11-29" }
+        startTime: { type: string, example: "07:00:00", description: "Time of day (HH:mm:ss)" }
+        description: { type: string, maxLength: 500 }
+        maxPlayers: { type: integer, minimum: 2, nullable: true, description: null = no limit }
+    OrganizerSummary:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        username: { type: string }
+    TournamentResponse:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        venue: { type: string }
+        format: { $ref: '#/components/schemas/TournamentFormat' }
+        tournamentDate: { type: string, format: date }
+        startTime: { type: string, example: "07:00:00" }
+        description: { type: string }
+        maxPlayers: { type: integer, nullable: true }
+        status: { $ref: '#/components/schemas/TournamentStatus' }
+        organizer: { $ref: '#/components/schemas/OrganizerSummary' }
+        createdAt: { type: string, format: date-time }
+
+    # ---------- participants
+    AddParticipantsRequest:
+      type: object
+      required: [playerIds]
+      properties:
+        playerIds:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { type: integer, format: int64 }
+    ParticipantResponse:
+      type: object
+      properties:
+        playerId: { type: integer, format: int64 }
+        username: { type: string }
+        firstName: { type: string }
+        lastName: { type: string }
+        level: { type: string }
+        status: { $ref: '#/components/schemas/ParticipantStatus' }
+        addedAt: { type: string, format: date-time }
+    ParticipantListResponse:
+      type: object
+      properties:
+        tournamentId: { type: integer, format: int64 }
+        maxPlayers: { type: integer, nullable: true }
+        count: { type: integer }
+        participants:
+          type: array
+          items: { $ref: '#/components/schemas/ParticipantResponse' }
+
+    # ---------- teams
+    TeamEditRequest:
+      type: object
+      required: [teamName, playerIds]
+      properties:
+        teamName: { type: string, maxLength: 50 }
+        playerIds:
+          type: array
+          items: { type: integer, format: int64 }
+    UpdateTeamsRequest:
+      type: object
+      required: [teams]
+      properties:
+        teams:
+          type: array
+          minItems: 1
+          maxItems: 64
+          items: { $ref: '#/components/schemas/TeamEditRequest' }
+    TeamPlayerResponse:
+      type: object
+      properties:
+        playerId: { type: integer, format: int64 }
+        username: { type: string }
+        skillLevel: { type: string }
+    TeamResponse:
+      type: object
+      properties:
+        teamId: { type: integer, format: int64 }
+        teamName: { type: string }
+        skillTotal: { type: integer, description: Sum of player skill scores; shows how balanced teams are }
+        players:
+          type: array
+          items: { $ref: '#/components/schemas/TeamPlayerResponse' }
+    TeamPreviewResponse:
+      type: object
+      properties:
+        tournamentId: { type: integer, format: int64 }
+        status:
+          type: string
+          description: TEAM_PREVIEW while PLANNED, otherwise the tournament status
+          example: TEAM_PREVIEW
+        teamCount: { type: integer }
+        teams:
+          type: array
+          items: { $ref: '#/components/schemas/TeamResponse' }
+
+    # ---------- matches
+    MatchTeamResponse:
+      type: object
+      properties:
+        teamId: { type: integer, format: int64 }
+        teamName: { type: string }
+        players:
+          type: array
+          items: { $ref: '#/components/schemas/TeamPlayerResponse' }
+    MatchResponse:
+      type: object
+      properties:
+        matchId: { type: integer, format: int64 }
+        tournamentId: { type: integer, format: int64 }
+        roundNumber: { type: integer }
+        matchNumber: { type: integer, description: "1, 2, 3... across the whole tournament" }
+        team1: { $ref: '#/components/schemas/MatchTeamResponse' }
+        team2: { $ref: '#/components/schemas/MatchTeamResponse' }
+        scheduledTime: { type: string, format: date-time, nullable: true }
+        status: { $ref: '#/components/schemas/MatchStatus' }
+        team1Score: { type: integer, nullable: true }
+        team2Score: { type: integer, nullable: true }
+        winnerTeamId: { type: integer, format: int64, nullable: true }
+    MatchListResponse:
+      type: object
+      properties:
+        tournamentId: { type: integer, format: int64 }
+        matchCount: { type: integer }
+        roundCount: { type: integer }
+        matches:
+          type: array
+          items: { $ref: '#/components/schemas/MatchResponse' }
+    UpdateScoreRequest:
+      type: object
+      required: [team1Score, team2Score]
+      properties:
+        team1Score: { type: integer, minimum: 0, maximum: 30 }
+        team2Score: { type: integer, minimum: 0, maximum: 30 }
+        reason: { type: string, maxLength: 200, description: Why the score was entered or changed }
+    ScoreUpdateResponse:
+      type: object
+      properties:
+        match: { $ref: '#/components/schemas/MatchResponse' }
+        tournamentStatus: { $ref: '#/components/schemas/TournamentStatus' }
+    ScoreHistoryResponse:
+      type: object
+      properties:
+        historyId: { type: integer, format: int64 }
+        oldTeam1Score: { type: integer, nullable: true, description: null on the first score }
+        oldTeam2Score: { type: integer, nullable: true }
+        newTeam1Score: { type: integer }
+        newTeam2Score: { type: integer }
+        changedById: { type: integer, format: int64 }
+        changedByUsername: { type: string }
+        changedAt: { type: string, format: date-time }
+        reason: { type: string, nullable: true }
+
+    # ---------- results
+    TeamStandingResponse:
+      type: object
+      properties:
+        rank: { type: integer }
+        teamId: { type: integer, format: int64 }
+        teamName: { type: string }
+        players: { type: array, items: { type: string }, description: Usernames }
+        played: { type: integer }
+        won: { type: integer }
+        lost: { type: integer }
+        pointsScored: { type: integer }
+        pointsConceded: { type: integer }
+        pointDifference: { type: integer }
+        tournamentPoints: { type: integer }
+    StandingsResponse:
+      type: object
+      properties:
+        tournamentId: { type: integer, format: int64 }
+        tournamentStatus: { $ref: '#/components/schemas/TournamentStatus' }
+        matchesCompleted: { type: integer }
+        matchesTotal: { type: integer }
+        rankingRules: { type: array, items: { type: string } }
+        standings:
+          type: array
+          items: { $ref: '#/components/schemas/TeamStandingResponse' }
+    RoundResponse:
+      type: object
+      properties:
+        roundNumber: { type: integer }
+        matches:
+          type: array
+          items: { $ref: '#/components/schemas/MatchResponse' }
+    ScoreboardResponse:
+      type: object
+      properties:
+        tournamentId: { type: integer, format: int64 }
+        name: { type: string }
+        venue: { type: string }
+        format: { $ref: '#/components/schemas/TournamentFormat' }
+        status: { $ref: '#/components/schemas/TournamentStatus' }
+        matchesCompleted: { type: integer }
+        matchesTotal: { type: integer }
+        progressPercent: { type: integer }
+        rounds:
+          type: array
+          items: { $ref: '#/components/schemas/RoundResponse' }
+        standings:
+          type: array
+          items: { $ref: '#/components/schemas/TeamStandingResponse' }
+        champions:
+          type: array
+          items: { type: string }
+          description: Rank-1 team name(s); empty until COMPLETED

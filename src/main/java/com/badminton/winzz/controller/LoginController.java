@@ -1,5 +1,9 @@
 package com.badminton.winzz.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+
 
 import com.badminton.winzz.dto.PlayerResponseDto;
 import com.badminton.winzz.dto.SignUpDto;
@@ -16,6 +20,7 @@ import java.security.Principal;
 import java.sql.SQLOutput;
 import java.util.Optional;
 
+@Tag(name = "2. Users", description = "Sign up and user profile")
 @RestController
 @RequestMapping("/login")
 public class LoginController {
@@ -23,6 +28,8 @@ public class LoginController {
     @Autowired
     private LoginService loginService;
 
+    @Operation(summary = "Register a new user", description = "Creates a user account. Public endpoint (no token needed).")
+    @SecurityRequirements   // public endpoint: no JWT padlock in Swagger UI
     @PostMapping("/sign_up")
     public ResponseEntity<Users> signUp(@RequestBody SignUpDto register) {
         Users user = loginService.newUser(register);
@@ -30,6 +37,7 @@ public class LoginController {
         return new ResponseEntity<>(user, HttpStatus.OK);
     }
 
+    @Operation(summary = "Get my profile", description = "Returns the profile of the user who owns the access token.")
     @GetMapping("/me")
     public ResponseEntity<UserProfile> me(@AuthenticationPrincipal Users user) {
         if (user == null) {
@@ -39,6 +47,7 @@ public class LoginController {
     }
 
 
+    @Operation(summary = "Find a user by username", description = "Returns basic player details for the given username.")
     @GetMapping("/getByUsername/{username}")
     public ResponseEntity<PlayerResponseDto> getUser(@PathVariable String username) {
         PlayerResponseDto dto = new PlayerResponseDto();
@@ -60,6 +69,7 @@ public class LoginController {
         return new ResponseEntity<>(dto, HttpStatus.OK);
     }
 
+    @Operation(summary = "Test endpoint", description = "Returns a greeting. Use it to check that your token works.")
     @GetMapping("/welcome")
     public String login(Principal principal) {
 
