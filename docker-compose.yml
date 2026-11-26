@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: winzz-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: badminton_db
+      POSTGRES_USER: winzz
+      POSTGRES_PASSWORD: winzz
+    ports:
+      - "5432:5432"
+    volumes:
+      - winzz-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U winzz -d badminton_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  winzz-pgdata:
